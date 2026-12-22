@@ -23,31 +23,33 @@ RUN git clone --depth 1 https://github.com/fishaudio/fish-speech.git /app/fish-s
     && pip install --no-cache-dir uv \
     && cd /app/fish-speech \
     && PY=$(which python) \
-    && echo "Using python: $PY" \
     && uv pip install --python "$PY" --no-cache -e . \
-    && uv pip install --python "$PY" --no-cache --upgrade "protobuf>=6.33.6" runpod soundfile huggingface_hub \
+    && uv pip install --python "$PY" --no-cache runpod soundfile huggingface_hub \
+    && pip install --no-cache-dir --no-deps --force-reinstall "protobuf>=6.33.6" \
     && python -c "import torch, google.protobuf; print('Final torch:', torch.__version__, torch.version.cuda, 'protobuf:', google.protobuf.__version__)"
 
-# 2. Bake Fish Audio S2 Pro weights (~11 GB) offline for zero-download FlashBoot cold starts
+# 2. Fast import smoke test BEFORE downloading 11 GB weights
 RUN python - <<'PY'
+import sys
+sys.path.insert(0, "/app/fish-speech")
+import runpod, soundfile
+from tools.server.model_manager import ModelManager
+from fish_speech.utils.schema import ServeTTSRequest, ServeReferenceAudio
+print("[smoke] FISH AUDIO S2 PRO + RUNPOD IMPORTS VERIFIED", flush=True)
+PY
+
+# 3. Bake Fish Audio S2 Pro weights (~11 GB) offline for zero-download FlashBoot cold starts
+RUN python - <<'PY'
+import os
 from huggingface_hub import snapshot_download
 p = snapshot_download("fishaudio/s2-pro", local_dir="/app/models/s2-pro")
-print(f"[bake] fishaudio/s2-pro -> {p}", flush=True)
+for fn in ["config.json", "codec.pth", "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"]:
+    fp = os.path.join(p, fn)
+    assert os.path.isfile(fp) and os.path.getsize(fp) > 0, f"Missing baked file: {fp}"
+print(f"[bake] fishaudio/s2-pro verified -> {p}", flush=True)
 PY
 
 ENV HF_HUB_OFFLINE=1
-
-# 3. Build-time offline import & config smoke test
-RUN python - <<'PY'
-import os, sys
-sys.path.insert(0, "/app/fish-speech")
-from tools.server.model_manager import ModelManager
-from fish_speech.utils.schema import ServeTTSRequest, ServeReferenceAudio
-for fn in ["config.json", "codec.pth", "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"]:
-    p = os.path.join("/app/models/s2-pro", fn)
-    assert os.path.isfile(p) and os.path.getsize(p) > 0, f"Missing baked file: {p}"
-print("[smoke] FISH AUDIO S2 PRO IMPORTS & WEIGHTS VERIFIED", flush=True)
-PY
 
 COPY handler.py /app/handler.py
 
