@@ -18,14 +18,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# 1. Clone Fish Speech (S2 Pro support) and install runtime deps without upgrading PyTorch 2.8+cu128
+# 1. Clone Fish Speech (S2 Pro support) and install into the active conda Python
 RUN git clone --depth 1 https://github.com/fishaudio/fish-speech.git /app/fish-speech \
     && pip install --no-cache-dir uv \
     && cd /app/fish-speech \
-    && python -c "import torch; print('Base torch:', torch.__version__, torch.version.cuda)" \
-    && uv pip install --system --no-cache -e . \
-    && uv pip install --system --no-cache "protobuf>=6.33.6" runpod soundfile huggingface_hub \
-    && python -c "import torch; print('Final torch:', torch.__version__, torch.version.cuda)"
+    && PY=$(which python) \
+    && echo "Using python: $PY" \
+    && uv pip install --python "$PY" --no-cache -e . \
+    && uv pip install --python "$PY" --no-cache --upgrade "protobuf>=6.33.6" runpod soundfile huggingface_hub \
+    && python -c "import torch, google.protobuf; print('Final torch:', torch.__version__, torch.version.cuda, 'protobuf:', google.protobuf.__version__)"
 
 # 2. Bake Fish Audio S2 Pro weights (~11 GB) offline for zero-download FlashBoot cold starts
 RUN python - <<'PY'
